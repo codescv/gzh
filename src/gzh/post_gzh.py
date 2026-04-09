@@ -78,9 +78,18 @@ DEFAULT_CSS = """
 </style>
 """
 
-async def publish_to_wechat(page: Page, context: BrowserContext, title: str, author: str, html_content: str, 
-                          original: bool = True, reward: bool = True, group: str = None):
-    # 2. 打开微信公众平台
+async def publish_to_wechat(
+  page: Page,
+  context: BrowserContext,
+  title: str,
+  author: str,
+  html_content: str, 
+  original: bool = True,
+  reward: bool = True, 
+  group: str = None,
+  cover_image_label: str = None
+):
+    # 打开微信公众平台
     await page.goto("https://mp.weixin.qq.com/")
     await page.wait_for_timeout(3000)
 
@@ -88,7 +97,7 @@ async def publish_to_wechat(page: Page, context: BrowserContext, title: str, aut
     await page.screenshot(path=qr_screenshot_path)
     print(f"QR_READY")
 
-    # 3. 等待登录（如果未登录，这里会阻塞等待你扫码）
+    # 等待登录（如果未登录，这里会阻塞等待你扫码）
     # 我们通过等待“文章”按钮出现来判断是否成功进入了后台
     article_btn = page.get_by_text("文章", exact=True)
     print("正在等待加载或扫码登录...")
@@ -99,23 +108,30 @@ async def publish_to_wechat(page: Page, context: BrowserContext, title: str, aut
         await page.screenshot(path=screenshot_path)
         print(f"登录超时或失败，已保存截图至: {screenshot_path}")
         raise e
+
+    # 登录成功后清理刚才生成的二维码截图文件
+    if os.path.exists(qr_screenshot_path):
+        try:
+            os.remove(qr_screenshot_path)
+        except OSError:
+            pass
     print("登录成功，正在创建新图文...")
 
-    # 4. 点击“文章”会打开一个新标签页，我们需要捕获这个新页面
+    # 点击“文章”会打开一个新标签页，我们需要捕获这个新页面
     async with context.expect_page() as new_page_info:
         await article_btn.click()
     
     new_page = await new_page_info.value
     await new_page.wait_for_load_state("domcontentloaded")
 
-    # 5. 填写标题和作者
+    # 填写标题和作者
     title_input = new_page.get_by_role("textbox", name="请在这里输入标题")
     await title_input.fill(title)
 
     author_input = new_page.get_by_role("textbox", name="请输入作者")
     await author_input.fill(author)
 
-    # 6. 插入富文本内容 (使用剪贴板注入法)
+    # 插入富文本内容 (使用剪贴板注入法)
 
     # 在页面上下文中执行剪贴板写入
     js_clipboard_code = """
@@ -159,62 +175,64 @@ async def publish_to_wechat(page: Page, context: BrowserContext, title: str, aut
     await new_page.wait_for_timeout(2000)
 
     # 封面设置: 点击从图片库选择 -> 标题图 -> 任选一张 -> 确定
-    # 封面设置: 点击从图片库选择 -> 标题图 -> 任选一张 -> 确定
-    print("开始设置封面...")
-    # Hover over the cover area first to reveal if it's a hover menu
-    cover_area = new_page.locator(".js_cover_btn_area").filter(visible=True).first
-    if await cover_area.count() == 0:
-        raise Exception("未找到封面区域 (.js_cover_btn_area)")
-    await cover_area.hover()
-    print("已悬停在封面区域")
-    await new_page.wait_for_timeout(500)
-    
-    # 恢复 visible=True 过滤，并使用 wait_for 等待它变为可见
-    cover_btn = new_page.locator(".js_imagedialog").filter(visible=True).first
-    try:
-        print("等待 '从图片库选择' 按钮变为可见...")
-        await cover_btn.wait_for(state="visible", timeout=5000)
-        await cover_btn.click()
-    except Exception as e:
-        screenshot_path = os.path.join(os.getcwd(), "wechat_cover_click_error.png")
-        await new_page.screenshot(path=screenshot_path)
-        print(f"点击封面按钮失败 (wait_for timeout or click failed)，截图已保存至: {screenshot_path}")
-        raise e
+    if cover_image_label:
+        print(f"开始设置封面 (标签: {cover_image_label})...")
+        # Hover over the cover area first to reveal if it's a hover menu
+        cover_area = new_page.locator(".js_cover_btn_area").filter(visible=True).first
+        if await cover_area.count() == 0:
+            raise Exception("未找到封面区域 (.js_cover_btn_area)")
+        await cover_area.hover()
+        print("已悬停在封面区域")
+        await new_page.wait_for_timeout(500)
+        
+        # 恢复 visible=True 过滤，并使用 wait_for 等待它变为可见
+        cover_btn = new_page.locator(".js_imagedialog").filter(visible=True).first
+        try:
+            print("等待 '从图片库选择' 按钮变为可见...")
+            await cover_btn.wait_for(state="visible", timeout=5000)
+            await cover_btn.click()
+        except Exception as e:
+            screenshot_path = os.path.join(os.getcwd(), "wechat_cover_click_error.png")
+            await new_page.screenshot(path=screenshot_path)
+            print(f"点击封面按钮失败 (wait_for timeout or click failed)，截图已保存至: {screenshot_path}")
+            raise e
 
 
-    print("点击了 '从图片库选择'，等待弹窗加载...")
-    await new_page.wait_for_timeout(2000)
-    
-    # 切换到 '标题图' 页签
-    tab = new_page.locator(".weui-desktop-menu__link").filter(has_text="标题图").first
-    if await tab.count() == 0:
-        raise Exception("未找到 '标题图' 页签")
-    await tab.click()
-    print("切换到 '标题图' 页签，等待图片加载...")
-    await new_page.wait_for_timeout(2000)
-    
-    # 选择第一张图片
-    img = new_page.locator(".weui-desktop-img-picker__item").filter(visible=True).first
-    if await img.count() == 0:
-        raise Exception("未找到可用图片 (.weui-desktop-img-picker__item)")
-    await img.click()
-    print("选择了第一张图片")
-    await new_page.wait_for_timeout(1000)
-    
-    # 点击第一步确定/下一步
-    confirm_btn = new_page.locator(".weui-desktop-dialog__ft .weui-desktop-btn_primary").filter(visible=True).first
-    if await confirm_btn.count() == 0:
-        raise Exception("未找到底部确定按钮")
-    await confirm_btn.click()
-    print("点击了第一步确定/下一步按钮")
-    await new_page.wait_for_timeout(5000)
-    
-    # 二次确认：微信选图后往往是一个“下一步”（比如裁剪页面），需要再点击一次“确定”
-    final_confirm_btn = new_page.locator(".weui-desktop-dialog__ft .weui-desktop-btn_primary").filter(visible=True).first
-    if await final_confirm_btn.count() > 0:
-        print("发现第二步确认按钮，正在点击...")
-        await final_confirm_btn.click()
-        await new_page.wait_for_timeout(3000)
+        print("点击了 '从图片库选择'，等待弹窗加载...")
+        await new_page.wait_for_timeout(2000)
+        
+        # 切换到对应的封面标签页
+        tab = new_page.locator(".weui-desktop-menu__link").filter(has_text=cover_image_label).first
+        if await tab.count() == 0:
+            raise Exception(f"未找到 '{cover_image_label}' 页签")
+        await tab.click()
+        print(f"切换到 '{cover_image_label}' 页签，等待图片加载...")
+        await new_page.wait_for_timeout(2000)
+        
+        # 选择第一张图片
+        img = new_page.locator(".weui-desktop-img-picker__item").filter(visible=True).first
+        if await img.count() == 0:
+            raise Exception("未找到可用图片 (.weui-desktop-img-picker__item)")
+        await img.click()
+        print("选择了第一张图片")
+        await new_page.wait_for_timeout(1000)
+        
+        # 点击第一步确定/下一步
+        confirm_btn = new_page.locator(".weui-desktop-dialog__ft .weui-desktop-btn_primary").filter(visible=True).first
+        if await confirm_btn.count() == 0:
+            raise Exception("未找到底部确定按钮")
+        await confirm_btn.click()
+        print("点击了第一步确定/下一步按钮")
+        await new_page.wait_for_timeout(5000)
+        
+        # 二次确认：微信选图后往往是一个“下一步”（比如裁剪页面），需要再点击一次“确定”
+        final_confirm_btn = new_page.locator(".weui-desktop-dialog__ft .weui-desktop-btn_primary").filter(visible=True).first
+        if await final_confirm_btn.count() > 0:
+            print("发现第二步确认按钮，正在点击...")
+            await final_confirm_btn.click()
+            await new_page.wait_for_timeout(3000)
+    else:
+        print("未指定封面标签(--cover-image-label)，跳过封面设置操作。")
 
     
     # 辅助函数：等待所有弹窗关闭
@@ -462,6 +480,7 @@ async def main():
     parser.add_argument("--original", action="store_true", default=True, help="Declare originality")
     parser.add_argument("--reward", action="store_true", default=True, help="Enable tipping/reward")
     parser.add_argument("--group", help="Collection/Group name to add the article to")
+    parser.add_argument("--cover-image-label", default=None, help="Label for the cover image tab in image picker dialog (default: None, skip cover setup)")
     
     args = parser.parse_args()
 
@@ -506,7 +525,8 @@ async def main():
                 page, context, args.title, args.author, html_content,
                 original=args.original,
                 reward=args.reward,
-                group=args.group
+                group=args.group,
+                cover_image_label=args.cover_image_label
             )
             
             if args.debug:

@@ -1,3 +1,56 @@
-# GZH Publisher
+# gzh (公众号发布助手)
 
-Publish Markdown articles to WeChat Official Account easily using Playwright.
+**gzh** 是一个基于 Python + Playwright 的自动化工具，可将本地的 Markdown 文章自动渲染、内联样式并上传发布至微信公众平台（作为草稿保存）。
+
+---
+
+## 特性
+
+- **Markdown 渲染**：支持带有代码块、表格以及标准列表的 Markdown 内容转换。
+- **优雅的样式**：内置美观的文章排版 CSS，同时支持使用 `--css` 指定自定义样式文件。
+- **全自动化的浏览器操作**：自动打通复制、粘贴、封面选择、原创声明、文章赞赏以及所属合集设置（基于 Playwright 技术）。
+- **可控的调试与登录流程**：预留扫码登录时间，并支持 `--debug` 模式便于调试。
+
+---
+
+## 环境要求
+建议使用 [uv](https://docs.astral.sh/uv/getting-started/installation/)。
+
+---
+
+## 安装与准备
+
+利用 `uv` 将工具安装在本地全局环境：
+```bash
+uv tool install --default-index https://pypi.org/simple git+https://github.com/codescv/gzh
+```
+
+---
+
+## 使用方法
+
+可以通过全局安装后生成的命令`post_gzh`直接运行：
+
+```bash
+post_gzh "path/to/your_article.md" --title "文章标题" --author "作者名字"
+```
+
+### 常用命令行参数
+
+- `input`：必填项，待发布的本地 Markdown 文件路径。
+- `--title`：必填项，文章标题。
+- `--author`：必填项，文章作者。
+- `--user-data-dir`：浏览器用户数据保存目录，用于持久化登录状态信息，默认位于 `~/Documents/browser`。
+- `--css`：可选，提供自定义 CSS 文件路径以替换默认样式。
+- `--debug`：可选，开启后浏览器将以有头模式 (headed) 运行且运行后不会自动关闭，方便调试或手动干预。
+- `--original`：声明文章为原创（默认启用）。
+- `--reward`：开启文章赞赏（默认启用）。
+- `--group`：可选，设置文章所属的合集或分组名称。
+- `--cover-image-label`：可选，用于指定在选择封面图片时的页签页名称，默认不设置封面（传有效标签名如 `"标题图"` 则会自动执行选图）。
+
+---
+
+## 注意事项
+
+1. **初次登录**：第一次运行时，若未登录微信公众平台，浏览器会停留并抛出二维码，请在 120 秒内使用微信扫码。
+2. **操作过程**：脚本运行时会模拟真实的剪贴板写入、键盘事件和鼠标交互，请尽量不要在程序运行期间操作干扰目标浏览器的焦点。
