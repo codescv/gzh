@@ -83,11 +83,12 @@ async def publish_to_wechat(
   context: BrowserContext,
   title: str,
   author: str,
-  html_content: str, 
-  original: bool = True,
-  reward: bool = True, 
-  group: str = None,
-  cover_image_label: str = None
+  html_content: str,
+  login_timeout: int,
+  original: bool,
+  reward: bool,
+  group: str,
+  cover_image_label: str,
 ):
     # 打开微信公众平台
     await page.goto("https://mp.weixin.qq.com/")
@@ -102,11 +103,9 @@ async def publish_to_wechat(
     article_btn = page.get_by_text("文章", exact=True)
     print("正在等待加载或扫码登录...")
     try:
-        await article_btn.wait_for(state="visible", timeout=120000) # 给 120 秒时间扫码
+        await article_btn.wait_for(state="visible", timeout=login_timeout) # 给 login_timeout 毫秒时间扫码
     except Exception as e:
-        screenshot_path = os.path.join(os.getcwd(), "wechat_login_timeout.png")
-        await page.screenshot(path=screenshot_path)
-        print(f"登录超时或失败，已保存截图至: {screenshot_path}")
+        print(f"登录超时或失败，已保存截图至: {qr_screenshot_path}")
         raise e
 
     # 登录成功后清理刚才生成的二维码截图文件
@@ -481,6 +480,7 @@ async def main():
     parser.add_argument("--reward", action="store_true", default=True, help="Enable tipping/reward")
     parser.add_argument("--group", help="Collection/Group name to add the article to")
     parser.add_argument("--cover-image-label", default=None, help="Label for the cover image tab in image picker dialog (default: None, skip cover setup)")
+    parser.add_argument("--login-timeout", type=int, default=60, help="Timeout for login in seconds")
     
     args = parser.parse_args()
 
@@ -526,7 +526,8 @@ async def main():
                 original=args.original,
                 reward=args.reward,
                 group=args.group,
-                cover_image_label=args.cover_image_label
+                cover_image_label=args.cover_image_label,
+                login_timeout=args.login_timeout * 1000
             )
             
             if args.debug:
